@@ -6,7 +6,7 @@ die() { echo "install: $*" >&2; exit 1; }
 
 main() {
     local skills="$HOME/.agents/skills" bin="$HOME/.local/bin"
-    local name cmd dest pkg
+    local name cmd dest pkg backup url
     local -a missing=() elevate=()
     case "${1:-}" in
         --skip-deps) ;;
@@ -49,7 +49,26 @@ main() {
     for name in latex tcs; do
         dest="$skills/$name"
         if [[ ! -d "$dest/.git" ]]; then git init -q -b main "$dest"; fi
-        git -C "$dest" pull -q --ff-only "https://github.com/akaviani05/$name-skill.git" main
+        url="https://github.com/akaviani05/$name-skill.git"
+        git -C "$dest" fetch -q "$url" main
+        if ! git -C "$dest" rev-parse --verify -q HEAD >/dev/null ||
+           git -C "$dest" merge-base --is-ancestor HEAD FETCH_HEAD; then
+            git -C "$dest" merge -q --ff-only FETCH_HEAD
+        elif git -C "$dest" merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "$name already includes the public version; keeping local commits."
+        else
+            # Stage a replacement before moving a divergent checkout out of skill discovery.
+            mkdir -p "$HOME/.agents/backups"
+            backup=$(mktemp -d "$HOME/.agents/backups/$name.XXXXXXXX")
+            git init -q -b main "$backup/new"
+            git -C "$backup/new" pull -q --ff-only "$url" main
+            mv "$dest" "$backup/$name"
+            if ! mv "$backup/new" "$dest"; then
+                mv "$backup/$name" "$dest"
+                die "Could not install $name; restored previous checkout."
+            fi
+            echo "Saved divergent $name checkout at $backup/$name"
+        fi
     done
     for cmd in texbuild tcs; do
         name=$cmd

@@ -12,6 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/akaviani05/tcs-skill/main/install.s
 
 Ensure `~/.local/bin` is on your `PATH`, then restart your agent.
 
+If Git histories diverge, the installer saves the old checkout under `~/.agents/backups/` before replacing it. Uncommitted changes stop the install.
+
 ## Read a paper
 
 Replace `paper.pdf` with a PDF, TeX master, source archive or keyword from `tcs list`.
