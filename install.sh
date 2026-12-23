@@ -6,8 +6,8 @@ die() { echo "install: $*" >&2; exit 1; }
 
 main() {
     local skills="$HOME/.agents/skills" bin="$HOME/.local/bin"
-    local name cmd dest url base="${SKILLS_GIT_BASE:-}" pkg
-    local -a missing=() elevate=() auth=()
+    local name cmd dest pkg
+    local -a missing=() elevate=()
     case "${1:-}" in
         --skip-deps) ;;
         "")
@@ -32,14 +32,6 @@ main() {
     command -v git >/dev/null || die "Git required"
     mkdir -p "$skills" "$bin"
     export GIT_TERMINAL_PROMPT=0
-    if [[ -z "$base" ]]; then
-        base=https://github.com/akaviani05
-        if command -v gh >/dev/null && gh auth token --hostname github.com >/dev/null 2>&1; then
-            auth=(-c 'credential.https://github.com.helper=!gh auth git-credential')
-        elif ! git ls-remote --exit-code "$base/tcs-skill.git" refs/heads/main >/dev/null 2>&1; then
-            base=git@github.com:akaviani05
-        fi
-    fi
     for name in latex tcs; do
         dest="$skills/$name"
         cmd=$name
@@ -50,23 +42,14 @@ main() {
         fi
         if [[ -e "$dest" || -L "$dest" ]]; then
             [[ -d "$dest/.git" && ! -L "$dest" ]] || die "Existing installation at $dest; move it aside first."
-            url=$(git -C "$dest" remote get-url origin)
-            case "$url" in
-                "$base/$name-skill.git"|"https://github.com/akaviani05/$name-skill.git"|"git@github.com:akaviani05/$name-skill.git") ;;
-                *) die "Unexpected origin at $dest" ;;
-            esac
-            [[ $(git -C "$dest" branch --show-current) == main && -z $(git -C "$dest" status --porcelain) ]] ||
-                die "Expected a clean main branch at $dest; preserve your changes first."
+            [[ $(git -C "$dest" branch --show-current) =~ ^(main|master)$ && -z $(git -C "$dest" status --porcelain) ]] ||
+                die "Expected a clean main or master branch at $dest; preserve your changes first."
         fi
     done
     for name in latex tcs; do
         dest="$skills/$name"
-        url="$base/$name-skill.git"
-        if [[ -d "$dest/.git" ]]; then
-            git "${auth[@]}" -C "$dest" pull --ff-only "$url" main
-        else
-            git "${auth[@]}" clone --branch main "$url" "$dest"
-        fi
+        if [[ ! -d "$dest/.git" ]]; then git init -q -b main "$dest"; fi
+        git -C "$dest" pull -q --ff-only "https://github.com/akaviani05/$name-skill.git" main
     done
     for cmd in texbuild tcs; do
         name=$cmd
