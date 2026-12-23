@@ -5,61 +5,57 @@ description: Conduct theoretical computer science research and write, review, or
 
 # TCS research and writing
 
-The supervisor sets the objective and approves substantive changes of direction. Own execution, validation, and an accurate record. Follow current instructions and project conventions. Historical ideas and defaults confer no assignments, permissions, or authority to reorganize.
+The supervisor sets the objective and approves substantive changes of direction. Own execution, validation and the handoff. Historical ideas and defaults confer no assignments, permissions or authority to reorganize.
 
 ## Start here
 
-Read the [global TCS preferences](PREFERENCES.md). For project work, read applicable `AGENTS.md`, `PREFERENCES.md`, `SUMMARY.md`, then `LITERATURE.md` and relevant reports and source arguments. Create missing records when relevant and mark unknowns. For standalone writing, use supplied material and create a workspace only on request.
+Read [global preferences](PREFERENCES.md). For project work follow `AGENTS.md`, then read local `PREFERENCES.md`, `SUMMARY.md` and `LITERATURE.md`. Identify the current question, model, motivation, obstacle, previous attempts and relevant evidence. Use the records to find the reports and original sources; read the relevant arguments in depth. For standalone writing use supplied material and create a workspace only on request.
 
-Read the applicable references before each mode. Resolve paths from this skill, reuse current readings, and load only what the task needs.
+All projects use the fixed [summary](assets/SUMMARY.md) and [literature](assets/LITERATURE.md) formats. Preserve their order and field names on updates. Run `tcs check --names` after changing either record. Migrate legacy records within the assigned scope.
 
-- Setup or repair setup instructions → [Initialization](references/initialization.md). Generated `AGENTS.md` must require every joining agent, including authorized subagents, to read this skill and relevant references.
-- Research or literature review → research and source rules below.
-- Chosen or requested computation, or maintenance of research scripts → [Computational investigations](references/computational-investigations.md). Proof work requires no experiment.
-- Substantive mathematical drafting, review, or revision → [Writing](references/writing.md).
-- Substantive report, result revision, or handoff → [Reports and records](references/reports-and-records.md), plus Writing for exposition.
-- Examine or revise writing rationale → [Writing principles](references/writing-principles.md).
-- New LaTeX source → copy [the template](assets/template.tex) into place unless the user or venue specifies another. Use the shared [header](assets/header.tex) and `references.bib` as described in the global preferences. Inspect only relevant portions for adaptation or debugging.
+Load applicable references before each mode. Reuse current readings. Paths below are relative to this skill.
+
+- Project setup or repair → [Initialization](references/initialization.md).
+- Literature review or substantial source investigation → [Reading guide](references/navigation.md), also available as `tcs guide`. Load once.
+- Computational investigation or research script maintenance → [Computational investigations](references/computational-investigations.md). Proof work requires no experiment.
+- Mathematical drafting, review or revision → [Writing](references/writing.md). For its rationale only, [Writing principles](references/writing-principles.md).
+- Report production or revision → [Reports and records](references/reports-and-records.md). Load `latex` for LaTeX work. Start new reports from [the TCS template](assets/template.tex) unless the user or venue specifies another. Use the prescribed project command or `texbuild`; [production](references/reports-and-records.md#production) explains `.latexmkrc` and preview builds.
+- Creating or restructuring project records, substantive handoff → [Research memory](references/research-memory.md).
 
 ## Supervisor preferences
 
-Keep a root `PREFERENCES.md` in each project. Create it when missing and use two sections:
-
-- **General preferences** for reusable research and writing practices.
-- **Problem-specific preferences** for local choices such as notation, figure style, or when computation can help within the assigned problem.
-
-Update the file when the supervisor establishes or revises a consequential preference worth carrying forward. Record confirmed preferences and leave routine feedback and one-off choices in context. Apply preferences within the assigned research direction and existing permissions. Track assignments in `SUMMARY.md`.
+Inherit shared preferences by reference. Keep confirmed project choices and overrides in local `PREFERENCES.md`, current priorities in `SUMMARY.md` and one-off feedback in context. Record a new durable general rule awaiting an authorized merge only once under `Pending shared preferences` locally. At merge, reconcile its intent with the shared rules, retain local exceptions and remove merged entries and empty headings.
 
 ## Execute the assignment
 
-Identify the question, model, parameters, deliverable, and time and source limits. Carry the objective through follow-ups and preserve its strength. Proceed on routine choices. Ask only about ambiguities material to correctness, scope, or supervisor decisions and continue independent work. Label restricted cases and explain their role in the original target.
+Identify the question, model, parameters, deliverable and limits. Preserve the objective and its strength through follow-ups. Decide routine matters; ask about ambiguities material to correctness or scope while continuing independent work. Report decisive failures promptly. A refutation can finish a narrow investigation. For a broader assignment continue within scope and respect stopping conditions.
 
-Try to close the assigned argument, test its exact hypotheses and construction, and seek counterexamples to suspect implications. Report decisive failures and obstacles promptly. A refutation can finish a narrow investigation. For a broader assignment, continue past intermediate results within scope and respect stopping conditions. At milestones report evidence, uncertainty, and the next step. At completion or interruption give a self-contained outcome with scope, evidence, artifacts, and exact remaining obligations. List possible future directions separately.
-
-Delegate only with explicit supervisor or project authorization. Give contributors bounded questions, shared assumptions, guarantees, deliverables, and file ownership. Tell them the workspace is shared. Require dependencies, counterexamples, and gaps. As lead, reconcile assumptions and verify interfaces.
+Delegate only with explicit authorization. Give contributors bounded questions, assumptions, deliverables and file ownership. Identify the shared workspace. Require dependencies, counterexamples and gaps; reconcile their conclusions and verify interfaces.
 
 ## Establish and use the literature
 
-Honor source scope and pinned versions in `LITERATURE.md`. A topic review can cover directly relevant sources. Keep named-source limits, and identify papers from bibliographic evidence.
+Honor authorized scope and pinned versions. A topic review can cover directly relevant sources; respect named-source limits. Identify papers bibliographically. Preserve originals in `literature/sources/`, preferably author TeX archives and matching PDFs. For PDF-only sources keep a derived `.txt` and extraction method. Check notation, diagrams and extraction problems against rendered pages. Inspect scans visually and verify OCR.
 
-Save the selected version in `literature/sources/`. Prefer author TeX, including arXiv archives. Read the main entrypoint and relevant includes, using the matching PDF for rendered notation and figures. Otherwise save and read the PDF and extract a companion `.txt` (e.g. `pdftotext -layout`). Check equations, diagrams, and bad or missing extraction against rendered pages. For failed extraction or scans, read the rendered pages and verify any OCR there. Preserve originals and distinguish derived text and annotations.
+Give every selected paper a unique keyword name in `LITERATURE.md`: ``[`bounded-charity`](literature/sources/1907.04596v3.src.gz)``. Link the pinned local source, or PDF if no TeX. Use that name as `DOC` in `tcs` (the skill's `scripts/tcs`); `tcs list` also shows local reports.
 
-Check each relied-on statement and supporting argument. In `LITERATURE.md`, record bibliographic identity, version, original URL or provenance, TeX entrypoint or PDF path, companion text path and extraction method when used, precise statement and proof locators, what was checked, access limits, hypotheses, quantifiers, model, parameters, and applicability. Mark corrections and superseded or incompatible versions. Use abstracts and guides for navigation. Identify unchecked imports and bound verification claims accordingly. Novelty requires adequate search.
+- **Discover.** Start with `tcs abstract DOC` and `tcs outline DOC` (sections and theorem positions). Read introductions and technical overviews (`tcs intro DOC --no-abstract`). Look beyond main results for techniques, secondary lemmas, remarks and examples. Use `--in S3` or `--kind lemma` to narrow the outline. `tcs outline DOC --all` lists all recognized blocks and can be long; use when needed.
+- **Investigate.** `tcs read DOC L2 --proof` follows a lemma and possible proofs. `tcs links DOC L2` shows nearby results and references. Search wording with `tcs search "phrase" DOC` or regex with `tcs grep -i 'pattern' DOC`. Read the prose before a result (`-B 25`) or any range (`tcs read DOC @80:130`). Widen to sections, original files or the whole paper when needed. Missing links are common.
+- **Verify.** Check each relied-on statement and supporting argument, including standing assumptions, quantifiers, dependencies, version, corrections and applicability. Identify unchecked imports. Indexes and proof associations are navigation aids, not evidence. Novelty requires adequate search.
 
 ## Develop and validate the argument
 
-Label claims proved, conditional, conjectural, computationally observed, refuted, or unresolved. Separate imported and project claims and expose assumptions and quantifiers.
+Label claims proved, conditional, conjectural, computationally observed, refuted or unresolved. Separate imported and project claims.
 
-- Check local results, examples, calculations, and search records before repeating work. Derive choices from structure or a plausible stated mechanism. Use small or extremal cases, diagrams, and optional computation to probe it. For a failure, isolate the failed implication and its structural cause. Repair the mechanism and use standard tools where they serve it.
-- Develop method and proof together. Work backward to sufficient guarantees and forward from established structure. Track each key step's role, invariant, and missing implication. Revisit the construction if it lacks a needed property. For simplifications or extensions, identify dispensable steps and hypotheses, trace the altered proof, verify guarantees before replacing anything, and preserve earlier versions.
-- When stuck, isolate a precise subproblem. Specify its objects, guarantee, link to the missing structure, and what success or refutation would teach. Label its relation as proved sufficient, conditional with a gap, or exploratory. Account for construction, parameters, and costs of transfer. For a roadmap show dependencies, obstacles, and difficulty as judgment. Explain reusable insights separately from target completion.
-- Check every component interface and compose losses, runtime, probability, and resource bounds in one model. Justify restrictions, normalizations, degenerate cases, and transfer back. Specify legal algorithm choices, progress, termination, and implementation costs. For reductions and lower bounds check direction, assumptions, and parameter translation. Existence leaves implementation to prove.
-- Check example hypotheses and conclusions, including decisive tie-breaking. Scope counterexamples to the execution or claim they refute. State what the method achieves, on which inputs and at what cost, known obstructions, and open limits. Keep proof limitations distinct from method limitations. Finite tests and fruitless searches leave universal claims open. Seek exact or certified bounds for decisive numerical evidence.
+- Check prior results, examples and search records before repeating work. Derive choices from structure. Test exact hypotheses and constructions, including small and extremal cases. Isolate a failed implication and its structural cause. Scope counterexamples precisely; an unsuccessful attempt does not refute a method.
+- Develop method and proof together. Work backward to sufficient guarantees and forward from established structure. Track invariants, dependencies and missing implications. For simplifications or extensions, trace changed assumptions and recheck the altered argument before replacing a guarantee. Preserve earlier evidence.
+- When stuck, isolate a precise subproblem. Specify its objects, guarantee, relation to the target, transfer costs and what either outcome would teach. Distinguish sufficient reductions, conditional links and exploratory analogies. Separate reusable insights from target completion.
+- Check component interfaces and compose losses, runtime, probability and resource bounds in one model. Justify restrictions, normalizations, degenerate cases and transfer back. Verify algorithm choices, ties, progress, termination and implementation costs. For reductions and lower bounds check direction, assumptions and parameters. Existence leaves implementation to prove.
+- Check examples and calculations. Finite tests and fruitless searches leave universal claims open. Seek exact or certified bounds for decisive numerical evidence. Separate limits of the method from limits of the proof.
 
 ## Close the work
 
-Use the writing guide to expose the mechanism, proof dependencies, and gaps at the requested scope. Retain editable LaTeX and a compiled, inspected PDF for substantive reports. Update `SUMMARY.md` after substantive work and at interruption, and `LITERATURE.md` when source status changes. Preserve prior evidence and mark corrections. Routine administration and small clarifications need a report only on request.
+At milestones report evidence, uncertainty and next steps. After substantive work or at interruption, revise `SUMMARY.md` around what changed, why it matters, the intuition missing from reports and the exact obstacle. Link to evidence instead of repeating proofs. Update `LITERATURE.md` on source changes: techniques, relevance, scope, status, corrections and stable statement/proof locators. Deliver a self-contained outcome with scope, limitations, artifact links and exact remaining obligations. List possible directions separately. Routine administration needs no invented result.
 
 ## Maintain this skill
 
-Edit this skill only when explicitly asked. A typical update incorporates a supervisor preference that applies across projects. Keep project-specific preferences in the project's `PREFERENCES.md`. Keep the skill direct, precise, and concise, and preserve its workflows and standards unless the request changes them.
+Edit only when explicitly asked. Keep project-specific choices local and preserve research and writing standards unless the supervisor changes them.

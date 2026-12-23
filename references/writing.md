@@ -31,7 +31,7 @@ Combine components where useful and give each repetition a distinct purpose. Com
 
 ## Technical overview
 
-For substantial unrestricted papers, budget about **one sixth to one quarter of the main exposition**, including the overview and excluding references and appendices. Measure consistently in words or comparable pages. Adjust for short notes, local tasks and venue limits. Keep the chain of ideas under space pressure and expand in a full version when in scope.
+For substantial unrestricted papers, budget about **one sixth to one quarter of the main exposition**, including the overview and excluding references and appendices. Measure consistently in words or comparable pages. For supervisor reports use the [shorter opening overview](../PREFERENCES.md#reports). Adjust for short notes, local tasks and venue limits. Keep the chain of ideas under space pressure and expand in a full version when in scope.
 
 Once the reader has the problem and essential context, start with the approach or a concrete subgoal. Define specialized objects precisely before reasoning with them, including domains, conditions, quantifiers and consequential parameter restrictions. Use an interpretation or example to clarify the definition. A simpler setting needs its own exact definitions and a clear account of what changes in the general case. State which obstacle remains or disappears and how the full argument addresses it. Label heuristics and analogies.
 
@@ -90,7 +90,7 @@ Give each paragraph one clear purpose. Anchor its opening in known context and u
 
 Integrate displays into sentences, punctuate them, explain their significance and align multi-step derivations. Use labels for referenced material. Use figures and tables when they expose structure or comparisons, with informative captions, defined labels and distinctions visible without color. Justify any inference that relies on a diagram.
 
-Follow the [template rule](../SKILL.md#start-here). Work on the copied source and preserve the original. For edits start with the manuscript's preamble and preserve its macros, notation, labels and conventions unless a change is needed. Use available packages, remove unused dependencies and add bibliography data for actual citations. Record consequential build adaptations. Use `$...$` inline, `$$...$$` for Markdown displays where supported, and in LaTeX use `\[...\]`, `equation` or `align`. Use semantic labels, theorem and proof environments, and `\Cref` where supported. Address overlength in the exposition. When changing LaTeX and a build is available, compile and check references, citations and layout.
+Follow the [template rule](../SKILL.md#start-here) and [production guide](reports-and-records.md#production). Preserve supplied originals. For edits start with the manuscript's preamble and preserve macros, notation, labels and conventions. Avoid unnecessary dependencies; keep shared template packages intact. Add bibliography data for actual citations. Record consequential build adaptations. Use `$...$` inline, `$$...$$` for Markdown displays where supported, and in LaTeX use `\[...\]`, `equation` or `align`. Use semantic labels, theorem and proof environments, and `\Cref` where supported. Address overlength in the exposition. When changing LaTeX and a build is available, compile and check references, citations and layout.
 
 ## Revision and calibration
 
