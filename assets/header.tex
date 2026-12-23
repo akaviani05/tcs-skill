@@ -1,0 +1,95 @@
+\documentclass[11pt]{article}
+
+\usepackage{amsmath,amssymb,amsfonts,amsthm,mathtools}
+\usepackage{thmtools}
+\makeatletter
+\IfFormatAtLeastTF{2024-11-01}{
+  \renewcommand*\@addtoreset[2]{%
+    \bgroup
+      \edef\aliasctr@@truelist{\aliasctr@follow{#2}}%
+      \let\@elt\relax
+      \expandafter\@cons\aliasctr@@truelist{{#1}}%
+    \egroup
+    \expandafter\xdef\csname theH#1\endcsname{%
+      \expandafter\noexpand\csname theH#2\endcsname.%
+      \noexpand\the\noexpand\value{#1}}%
+  }
+}{}
+\makeatother
+\usepackage{thm-restate}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[tt=false, type1=true]{libertine}
+\usepackage[varqu]{zi4}
+\usepackage[libertine]{newtxmath}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype,parskip}
+\usepackage{placeins}
+\usepackage{float}
+
+\usepackage{graphicx,xcolor}
+\usepackage{booktabs,array,multirow,tabularx}
+
+\usepackage[ruled,vlined]{algorithm2e}
+\SetKwInput{KwRequire}{Requires}
+\SetAlgoNoLine
+\DontPrintSemicolon
+\LinesNumbered
+\SetKwComment{Comment}{\textcolor{blue}{// }}{}
+\newcommand{\cmt}[1]{\Comment*[r]{\textcolor{blue}{#1}}}
+\newcommand{\cmtl}[1]{\Comment*[l]{\textcolor{blue}{#1}}}
+
+\usepackage{subcaption}
+\captionsetup{subrefformat=parens}
+
+\definecolor{ForestGreen}{rgb}{0.1333,0.5451,0.1333}
+\definecolor{DarkRed}{rgb}{0.65,0,0}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=DarkRed,
+    filecolor=magenta,
+    urlcolor=cyan,
+    citecolor=ForestGreen,
+    linktocpage=true,
+    pagebackref=true,
+    bookmarks=true,
+    bookmarksopen=true,
+    bookmarksnumbered=true
+}
+\usepackage[nameinlink]{cleveref}
+\usepackage{csquotes}
+\usepackage[style=alphabetic,natbib=true,maxalphanames=3,minalphanames=3,maxbibnames=99]{biblatex}
+\addbibresource{references.bib}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,matrix,patterns,decorations.pathmorphing,decorations.markings,fit}
+
+\usepackage{pdfcomment}
+\newcommand{\note}[2]{\pdfmarkupcomment[markup=Highlight, color=yellow]{#1}{#2}}
+\newcommand{\todo}[2]{\pdfmarkupcomment[markup=Highlight, color=orange]{#1}{#2}}
+\newcommand{\critical}[2]{\pdfmarkupcomment[markup=Highlight, color=red]{#1}{#2}}
+
+\usepackage{xspace,nicefrac}
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}[section]
+\newtheorem{lemma}[corollary]{Lemma}
+\newtheorem{observation}[corollary]{Observation}
+\newtheorem{example}[corollary]{Example}
+\newtheorem{proposition}[corollary]{Proposition}
+\newtheorem{definition}[corollary]{Definition}
+\newtheorem{remark}[corollary]{Remark}
+\newtheorem{conjecture}[corollary]{Conjecture}
+\newtheorem{claim}{Claim}[lemma]
+\renewcommand{\theclaim}{\thelemma.\arabic{claim}}
+
+\AddToHook{cmd/appendix/before}{\crefalias{section}{appendix} \crefalias{subsection}{appendix}}
+
+\newcommand{\reportcontents}{%
+  \tableofcontents
+  \newpage
+}
+
+% Add custom macros here.
