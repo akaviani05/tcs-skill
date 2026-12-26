@@ -16,17 +16,18 @@ If Git histories diverge, the installer saves the old checkout under `~/.agents/
 
 ## Read a paper
 
-Replace `paper.pdf` with a PDF, TeX master, source archive or keyword from `tcs list`.
+Replace `paper.pdf` with a PDF, TeX master, source archive or keyword. Use `tcs list WORDS` to find papers by title, keyword or path.
 
 ```bash
-tcs abstract paper.pdf
+tcs grep -i 'potential|invariant' paper.pdf
+tcs read paper.pdf @80 -C 20      # Use an @line from grep
+tcs read paper.pdf page:3
 tcs outline paper.pdf             # Sections and theorem locations
 tcs outline paper.pdf --kind lemma
 tcs read paper.pdf L2 -B 10 --proof  # Include setup and likely proof
-tcs grep -i 'potential|invariant' paper.pdf
 ```
 
-Use IDs from the outline, not printed theorem numbers. Run `tcs guide` for more examples.
+For original TeX lines inside an archive, use `tcs read paper.tar.gz parts/main.tex:10-40`. To follow a result, use `tcs read paper.tar.gz parts/main.tex:12 --proof`. Add `-C 2` to grep for context or `--full` for complete lines. Use IDs from the same view, not printed theorem numbers. Run `tcs guide` for more examples.
 
 ## Write a report
 

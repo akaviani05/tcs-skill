@@ -56,6 +56,11 @@ def literature(parts, expected, names):
     labels = re.findall(r"^- \*\*([^*]+):\*\*", expected[1][1], re.M)
     for topic, body in parts[1:]:
         intro, entries = sections(body, 3)
+        if topic == "Repository collections" and intro and not entries:
+            for line in intro.splitlines():
+                if line.strip() and not re.fullmatch(r"- \[[^]]+\]\(<?literature/sources/[^)]+\).*", line):
+                    yield "Repository collections: use - [Snapshot](literature/sources/path) — provenance"
+            continue
         if not topic or intro or not entries:
             yield f"{topic}: follow each topic directly with paper headings"
         for heading, entry in entries:

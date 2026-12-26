@@ -46,6 +46,8 @@ Cover the full chain in the order the argument needs:
 
 Read the overview independently with the problem and declared background. Check that the reader can explain the mechanism and recover the guarantee without hidden definitions, unstated interfaces or later proofs. Defer routine derivations while retaining the connections.
 
+Compare the opening with the clearest short explanation already available, especially one the reader endorsed. If necessary, first explain the result as you would in a short conversation. Did the draft bury the key move, drop a decisive formula or lose the reason for a choice? Restore that reasoning before polishing. Use examples to answer a question the argument raises.
+
 ## Definitions and theorem interfaces
 
 Explain unfamiliar definitions by the need they serve. State type, domain and conditions, explain consequential clauses, and prove existence or additional properties when needed. Use boundary cases and nonexamples to clarify, and group long sets of conditions by function. Name a package only if it helps the argument.

@@ -13,13 +13,13 @@ Read [global preferences](PREFERENCES.md). For project work follow `AGENTS.md`, 
 
 All projects use the fixed [summary](assets/SUMMARY.md) and [literature](assets/LITERATURE.md) formats. Preserve their order and field names on updates. Run `tcs check --names` after changing either record. Migrate legacy records within the assigned scope.
 
-Load applicable references before each mode. Reuse current readings. Paths below are relative to this skill.
+Use the shortcuts below for routine lookup, builds and inventory edits. No guide or CLI help is required. Load the relevant references for deeper work, once per session:
 
 - Project setup or repair → [Initialization](references/initialization.md).
-- Literature review or substantial source investigation → [Reading guide](references/navigation.md), also available as `tcs guide`. Load once.
+- Literature review or substantial source investigation → [Reading guide](references/navigation.md) or `tcs guide`.
 - Computational investigation or research script maintenance → [Computational investigations](references/computational-investigations.md). Proof work requires no experiment.
 - Mathematical drafting, review or revision → [Writing](references/writing.md). For its rationale only, [Writing principles](references/writing-principles.md).
-- Report production or revision → [Reports and records](references/reports-and-records.md). Load `latex` for LaTeX work. Start new reports from [the TCS template](assets/template.tex) unless the user or venue specifies another. Use the prescribed project command or `texbuild`; [production](references/reports-and-records.md#production) explains `.latexmkrc` and preview builds.
+- Report planning, nonstandard builds or artifact migration → [Reports and records](references/reports-and-records.md). Load `latex` for LaTeX work.
 - Creating or restructuring project records, substantive handoff → [Research memory](references/research-memory.md).
 
 ## Supervisor preferences
@@ -34,13 +34,27 @@ Delegate only with explicit authorization. Give contributors bounded questions, 
 
 ## Establish and use the literature
 
-Honor authorized scope and pinned versions. A topic review can cover directly relevant sources; respect named-source limits. Identify papers bibliographically. Preserve originals in `literature/sources/`, preferably author TeX archives and matching PDFs. For PDF-only sources keep a derived `.txt` and extraction method. Check notation, diagrams and extraction problems against rendered pages. Inspect scans visually and verify OCR.
+Use ordinary grep and file reads for accessible sources. For archives, joined TeX inputs, proof lookup or PDF text, use `tcs` directly. `DOC` is a keyword from `LITERATURE.md` or a path. Find it with `tcs list WORDS` (title, keyword or path). Indexing is automatic.
 
-Give every selected paper a unique keyword name in `LITERATURE.md`: ``[`bounded-charity`](literature/sources/1907.04596v3.src.gz)``. Link the pinned local source, or PDF if no TeX. Use that name as `DOC` in `tcs` (the skill's `scripts/tcs`); `tcs list` also shows local reports.
+```sh
+tcs grep -i 'cut|separator' DOC       # scan titles and matching lines
+tcs read DOC L2 --proof -B 10         # ID, TeX label, file:line or @line
+tcs read DOC parts/main.tex:10-40     # original lines from a hit
+tcs read DOC @120 -C 20               # joined lines across inputs
+tcs read DOC page:8                   # physical PDF page, also page:first or page:last
+```
 
-- **Discover.** Start with `tcs abstract DOC` and `tcs outline DOC` (sections and theorem positions). Read introductions and technical overviews (`tcs intro DOC --no-abstract`). Look beyond main results for techniques, secondary lemmas, remarks and examples. Use `--in S3` or `--kind lemma` to narrow the outline. `tcs outline DOC --all` lists all recognized blocks and can be long; use when needed.
-- **Investigate.** `tcs read DOC L2 --proof` follows a lemma and possible proofs. `tcs links DOC L2` shows nearby results and references. Search wording with `tcs search "phrase" DOC` or regex with `tcs grep -i 'pattern' DOC`. Read the prose before a result (`-B 25`) or any range (`tcs read DOC @80:130`). Widen to sections, original files or the whole paper when needed. Missing links are common.
+Search groups hits by file: `167  L14  Title` means original line 167 in lemma L14. Add `-C 2` for nearby text or `--full` for complete lines and joined `@` numbers. `read` keeps captions in place of long figure code; read `FIG1` directly or add `--full` to include it. Copy the printed continuation command for more. `tcs files DOC` explains notices and master choices. Keep `--pdf` for PDF hits; IDs and `@` lines are local to a view. Cite original labels, sections, file lines or printed pages.
+
+Honor authorized scope and pinned versions. A topic review can cover directly relevant sources; respect named-source limits. Identify papers bibliographically. Preserve originals in `literature/sources/`, preferably author TeX archives and matching PDFs. Give each paper a unique keyword in `LITERATURE.md`, e.g. ``[`bounded-charity`](literature/sources/1907.04596v3.src.gz)``. For PDF-only sources keep derived text and the extraction method. Verify uncertain notation against originals; flag unreadable scans or unchecked OCR.
+
+- **Discover.** `tcs intro DOC` reads the abstract, introduction and likely overviews. `tcs outline DOC` maps sections and theorems; add `--kind lemma` or `--in S3` for secondary results. Look for useful techniques in remarks and examples.
+- **Investigate.** Read surrounding prose and implicit dependencies. `tcs links DOC L2` suggests neighbors and references. `tcs search "phrase" DOC` tolerates line breaks. Widen to sections, original files or the whole paper as needed.
 - **Verify.** Check each relied-on statement and supporting argument, including standing assumptions, quantifiers, dependencies, version, corrections and applicability. Identify unchecked imports. Indexes and proof associations are navigation aids, not evidence. Novelty requires adequate search.
+
+## Produce a report
+
+Follow project commands. Otherwise run `tcs new SLUG` from the root, edit the dated source from [the TCS template](assets/template.tex), then `texbuild build report/STEM.tex`. Only PASS publishes. Check `texbuild pages report/STEM.tex` for page breaks (abstract and contents on page one, main text on page two). Add status and both TeX and PDF links to `report/README.md`. For substantive results update the handoff below. Run `tcs check --names` after edits.
 
 ## Develop and validate the argument
 

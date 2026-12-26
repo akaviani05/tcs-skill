@@ -1,11 +1,14 @@
 """Discover local papers, read author archives without extracting them, and cache indexes."""
 
 import gzip
+from difflib import get_close_matches
+from functools import lru_cache
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -45,28 +48,49 @@ def master(text):
     return bool(re.search(r"\\begin\s*\{document\}", re.sub(r"(?<!\\)%.*", "", text)))
 
 
-def paper_names(root):
-    """The register's [`keyword-name`](local-source) is the alias. No second manifest."""
+@lru_cache(maxsize=1)  # One register per CLI invocation, including batch PDF lookups.
+def register_links(root):
+    """Read keyword targets, provenance-only collections and explicit companion PDFs."""
     register = root / "LITERATURE.md"
-    names = {}
+    names, collections, pdfs = {}, set(), {}
     if register.is_file():
-        fence = False
+        fence = collection = False
+        paper = None
         for line in register.read_text(encoding="utf-8").splitlines():
             if re.match(r"\s*(```|~~~)", line):
                 fence = not fence
             if fence:
                 continue
-            for name, dest in re.findall(r"\[`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`\]\(([^)]+)\)", line):
+            if line.startswith("## "):
+                collection = line.strip() == "## Repository collections"
+            if line.startswith(("## ", "### ")):
+                paper = None
+            for label, dest in re.findall(r"\[([^]]+)\]\(([^)]+)\)", line):
                 relative = unquote(dest.strip("<>").partition("#")[0]).removeprefix("./")
-                if relative.startswith("literature/sources/"):
-                    names.setdefault(relative, set()).add(name)
-    return names
+                if not relative.startswith("literature/sources/") or ".." in Path(relative).parts:
+                    continue
+                relative = str(Path(relative))
+                if collection and line.startswith(("### ", "- [")):
+                    collections.add(relative)
+                if re.fullmatch(r"`[a-z][a-z0-9]*(?:-[a-z0-9]+)*`", label):
+                    names.setdefault(relative, set()).add(label[1:-1])
+                    if line.startswith("### "):
+                        paper = root / relative
+                elif paper and label == "PDF" and relative.lower().endswith(".pdf"):
+                    pdfs[paper] = root / relative
+    return names, collections, pdfs
 
 
-def catalog(root):
-    """Prefer a pinned source to its render. A loose directory is one unpacked paper."""
+def paper_names(root):
+    return register_links(root)[0]
+
+
+def catalog(root, include_collections=False):
+    """Loose directories are one paper unless the register names individual documents inside."""
     entries = {}
-    names = paper_names(root)
+    names, collections, pdfs = register_links(root)
+    companions = set(pdfs.values())
+    containers = {Path(rel).parts[2] for rel in names if len(Path(rel).parts) > 3}
     for folder in (root / "literature/sources", root / "report"):
         groups = {}
         if not folder.is_dir():
@@ -74,8 +98,11 @@ def catalog(root):
         for path in sorted(folder.iterdir()):
             if path.name.startswith("."):
                 continue
+            if path in companions and str(path.relative_to(root)) not in names:
+                continue
             if path.is_dir():
-                if folder.name == "sources" and any(path.rglob("*.tex")):
+                if (folder.name == "sources" and path.name not in containers
+                        and any(path.rglob("*.tex"))):
                     groups.setdefault(path.name, []).append(path)
                 continue
             ext = suffix(path)
@@ -97,30 +124,62 @@ def catalog(root):
                 relative = str(path.relative_to(root))
                 choices = names.get(relative, set())
                 entries[relative] = (next(iter(choices)) if len(choices) == 1 else key, path)
+    for relative, choices in names.items():
+        path = root / relative
+        if len(Path(relative).parts) <= 3:
+            continue
+        if path.is_dir() or (path.is_file() and suffix(path) and
+                             (suffix(path) != ".tex" or master(path.read_text(errors="replace")))):
+            entries[relative] = (next(iter(choices)) if len(choices) == 1 else stem(path), path)
+    for relative in sorted(collections):
+        path = root / relative
+        if include_collections and path.exists():
+            choices = names.get(relative, set())
+            entries[relative] = (next(iter(choices)) if len(choices) == 1 else stem(path), path)
+        else:
+            entries.pop(relative, None)
     return entries
+
+
+def titles(root):
+    register = root / "LITERATURE.md"
+    if not register.is_file():
+        return {}
+    return dict(re.findall(r"^### \[`([^`]+)`\]\([^)]+\) — (.+)$",
+                           register.read_text(encoding="utf-8"), re.M))
 
 
 def resolve(name, root):
     path = Path(name).expanduser()
     if path.exists():
-        return path.resolve()
-    items = catalog(root)
+        # Keep the catalog path for sibling PDFs, including symlinked masters.
+        return Path(os.path.abspath(path))
+    items = catalog(root, include_collections=True)
     candidates = [(relative, key.casefold(), p) for relative, (key, p) in items.items()]
     q = name.casefold()
-    for matches in ([a for a in candidates if a[1] == q or a[2].name.casefold() == q or stem(a[2]).casefold() == q],
+    for matches in ([a for a in candidates if a[1] == q],
+                    [a for a in candidates if a[2].name.casefold() == q or stem(a[2]).casefold() == q],
                     [a for a in candidates if a[1].startswith(q) or a[2].name.casefold().startswith(q)],
                     [a for a in candidates if q in a[1] or q in a[2].name.casefold()]):
         if len(matches) == 1:
             return matches[0][2]
         if matches:
-            raise ValueError(f"ambiguous {name!r}; use a path: " + ", ".join(a[0] for a in matches[:6]))
-    raise ValueError(f"no paper {name!r}; try `tcs list` or give a file path")
+            choices = [items[rel][0] for rel, _, _ in matches]
+            if len(set(choices)) != len(choices):
+                choices = [rel for rel, _, _ in matches]
+            more = f"; {shlex.join(['tcs', 'list', name])} for all" if len(matches) > 6 else ""
+            raise ValueError(f"ambiguous {name!r}; choose " + ", ".join(choices[:6]) + more)
+    similar = get_close_matches(q, [key for key, _ in items.values()], n=3)
+    hint = "similar: " + ", ".join(similar) if similar else "try `tcs list` or give a file path"
+    raise ValueError(f"no paper {name!r}; {hint}")
 
 
 def companion(path):
     if not path.is_dir() and suffix(path) == ".pdf":
         return path
-    pdf = path.with_name((path.name if path.is_dir() else stem(path)) + ".pdf")
+    pdf = register_links(discovery_base())[2].get(path)
+    if not pdf:
+        pdf = path.with_name((path.name if path.is_dir() else stem(path)) + ".pdf")
     if not pdf.is_file():
         raise ValueError(f"no companion {pdf.name}; pass a PDF path, or use outline and source IDs")
     return pdf
@@ -218,11 +277,19 @@ def source_files(path, notes):
     return files
 
 
+class MultipleMasters(ValueError):
+    def __init__(self, roots):
+        self.roots = sorted(roots)
+        super().__init__(f"choose --main ({len(roots)} candidates)")
+
+
 def choose_main(files, main, notes):
     if main:
         main = str(PurePosixPath(main))
         if main not in files:
-            raise ValueError(f"missing entry {main}; try `tcs files` to see filenames")
+            choices = get_close_matches(main, files, n=3)
+            hint = "; similar: " + ", ".join(choices) if choices else ""
+            raise ValueError(f"missing entry {main}{hint}")
         return main
     roots = [k for k, v in files.items() if k.lower().endswith((".tex", ".ltx")) and master(v)]
     if len(roots) == 1:
@@ -239,7 +306,7 @@ def choose_main(files, main, notes):
             return roots[0]
     if not roots:
         raise ValueError("no TeX master found; try a specific --main or the PDF")
-    raise ValueError("choose --main from: " + ", ".join(sorted(roots)[:12]))
+    raise MultipleMasters(roots)
 
 
 def load(path, main=None, refresh=False):

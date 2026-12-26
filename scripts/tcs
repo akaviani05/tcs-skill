@@ -3,18 +3,21 @@
 
 import argparse
 from datetime import date
+from itertools import groupby
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 from urllib.parse import unquote
 
-from navigate import navigate, search, show, status
+from navigate import navigate, search, show, source_error, status
 from records import record_issues
-from sources import HERE, SOURCE_ERRORS, catalog, companion, discovery_base, load, paper_names, resolve, stem
+from sources import (HERE, SOURCE_ERRORS, catalog, companion, discovery_base,
+                     load, paper_names, register_links, resolve, stem, titles)
 from structure import compact
 
 
@@ -32,13 +35,23 @@ def positive(value):
     return n
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, f"{self.prog}: {message}\nTry {self.prog} --help\n")
+
+
 def cli():
-    parser = argparse.ArgumentParser(description=__doc__, epilog=(
-        "DOC = paper keyword, unique ID fragment or path to TeX, folder, archive, PDF or text. "
-        "Start with `tcs list`, `tcs abstract DOC` and `tcs outline DOC`. See `tcs guide` for examples."))
-    cmd = parser.add_subparsers(dest="action", required=True)
+    parser = Parser(description="Read papers and project reports. DOC is a keyword or file path.",
+                    formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""\
+Find a passage:  tcs grep -i 'cut|path' DOC
+Read a result:   tcs read DOC L2 --proof
+Check a source:  tcs read DOC main.tex:10-40
+More examples:   tcs guide""")
+    cmd = parser.add_subparsers(dest="action", required=True, metavar="COMMAND", title="commands")
     cmd.add_parser("guide", help="show the quick reading guide")
-    listing = cmd.add_parser("list", help="show project document IDs and paths")
+    cmd.add_parser("doctor", help="locate the running skill, project and any local copy")
+    listing = cmd.add_parser("list", help="find papers by keyword, title or path")
+    listing.add_argument("query", nargs="*", metavar="WORD", help="filter by keyword, path or paper title")
     name = cmd.add_parser("name", help="assign keyword names to existing generic source links in LITERATURE.md")
     name.add_argument("pairs", metavar="DOC=keyword", nargs="+", help="one or more unique ID=name pairs")
     index = cmd.add_parser("index", help="preprocess local sources; also automatic on first use")
@@ -52,17 +65,21 @@ def cli():
     abstract = cmd.add_parser("abstract", help="read just the abstract, using the PDF as fallback")
     intro = cmd.add_parser("intro", help="read the abstract, introduction and likely overviews")
     intro.add_argument("--no-abstract", action="store_true", help="skip an abstract already read")
-    intro.add_argument("--full", action="store_true", help="retain large captioned figure code")
     read = cmd.add_parser("read", help="read a section, result, proof, page or source lines")
     links = cmd.add_parser("links", help="follow references, backlinks, macros and nearby results")
     find = cmd.add_parser("search", aliases=["grep"], help="search a phrase (grep: regex) in one document or the project")
-    find.add_argument("phrase")
+    find.add_argument("phrase", metavar="PATTERN")
+    find.add_argument("-n", "--line-number", action="store_true", help="show line numbers (already on)")
+    find.add_argument("--full", action="store_true", help="complete lines, all context and joined @lines")
+    outline.add_argument("--full", action="store_true", help="include labels, statement previews and joined @lines")
+    for sub in (intro, read):
+        sub.add_argument("--full", action="store_true", help="include long captioned figure code")
     mode = find.add_mutually_exclusive_group()
     mode.add_argument("-E", "--regex", action="store_true", help="Python regular expression on source text (default for grep)")
     mode.add_argument("-F", "--fixed-strings", action="store_true", help="literal phrase (default for search)")
     case = find.add_mutually_exclusive_group()
-    case.add_argument("-i", "--ignore-case", action="store_true", help="ignore case (default for literals)")
-    case.add_argument("-s", "--case-sensitive", action="store_true", help="match case (default for regex)")
+    case.add_argument("-i", "--ignore-case", action="store_true", help="ignore case (default for search phrases)")
+    case.add_argument("-s", "--case-sensitive", action="store_true", help="match case (default for grep and -E)")
     find.add_argument("-l", "--files-with-matches", action="store_true", help="list only matching documents or files")
     find.add_argument("-g", "--glob", help="raw input filename pattern within each paper, e.g. 'sections/*.tex'")
     find.add_argument("--files", action="store_true", help="search raw source files, including unjoined ones")
@@ -70,32 +87,51 @@ def cli():
         sub.add_argument("doc", metavar="DOC", nargs="?" if sub in (index, find) else None)
         sub.add_argument("--main", help="explicit master path within an archive or folder")
         sub.add_argument("--pdf", action="store_true", help="navigate the companion PDF instead of TeX")
-    for sub in (read, links):
-        sub.add_argument("target", metavar="ID", help="S1, L3, T1, D1, P1, label, @line; read also accepts "
-                         "@40:75, file.tex:10:30, body, page:3 or printed lemma:4.2")
-    read.add_argument("--proof", action="store_true", help="also read proof candidates and show why linked")
+    links.add_argument("target", metavar="TARGET", help="TeX label, outline ID, file:line or @line")
+    read.add_argument("target", metavar="TARGET", nargs="?", default="body",
+                      help="file.tex:10-30, @40:75, label, outline ID, page:3 (or first/last), lemma:4.2 or body (default)")
+    read.add_argument("--proof", action="store_true", help="follow a result by ID, label or single line to its possible proofs")
     for sub in (read, find):
-        sub.add_argument("-C", "--context", "--around", type=natural, default=0, metavar="N", help="N lines on both sides")
+        sub.add_argument("-C", "--context", "--around", type=natural, metavar="N", help="N lines on both sides")
         sub.add_argument("-B", "--before", type=natural, metavar="N", help="N lines before")
         sub.add_argument("-A", "--after", type=natural, metavar="N", help="N lines after")
     for sub in (read, abstract, intro):
         sub.add_argument("-n", "--number", action="store_true", help="number lines to select a follow-up range")
         sub.add_argument("--offset", type=natural, default=0, help="continue at this character offset")
-        sub.add_argument("--chars", type=positive, default=3600, help="maximum selected characters (3600)")
-    for sub in (listing, index, outline, files, links, find):
-        sub.add_argument("--limit", type=positive, default=10 if sub is find else 32)
-        sub.add_argument("--skip", type=natural, default=0)
+        sub.add_argument("--chars", type=positive, help="strict character cap (default ~12000; ~24000 for ranges)")
     new = cmd.add_parser("new", help="start a dated TCS report from the skill template")
     new.add_argument("slug")
     new.add_argument("--date", default=date.today().isoformat())
-    check = cmd.add_parser("check", help="check summary and literature formats, local links and dated report pairs")
+    check = cmd.add_parser("check", help="check records, local paths (not #fragments) and report pairs")
     check.add_argument("--names", action="store_true", help="also require unique keyword links for all papers")
-    args = parser.parse_args()
+    for sub in (listing, index, outline, files, links, find, check):
+        sub.add_argument("--limit", type=positive, default=None if sub is find else 12 if sub is check else 32,
+                         metavar="N", help="show up to N matches" if sub is find else "show up to N rows")
+        sub.add_argument("--skip", type=natural, default=0, metavar="N", help="skip the first N results")
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit(0)
+    if sys.argv[1] == "grep":
+        find.prog = "tcs grep"
+    # Allow options between a required and an optional positional argument.
+    flexible = {"grep": find, "search": find, "read": read, "list": listing}
+    if sys.argv[1] in flexible and "--" not in sys.argv[2:]:
+        args = flexible[sys.argv[1]].parse_intermixed_args(sys.argv[2:])
+        args.action = sys.argv[1]
+    else:
+        args = parser.parse_args()
     if hasattr(args, "context"):
-        args.before = args.context if args.before is None else args.before
-        args.after = args.context if args.after is None else args.after
+        args.window = any(n is not None for n in (args.context, args.before, args.after))
+        args.before = (args.context or 0) if args.before is None else args.before
+        args.after = (args.context or 0) if args.after is None else args.after
+    if getattr(args, "pdf", False) and args.main:
+        parser.error("--main selects TeX inputs; omit it when using --pdf")
     if args.action in ("search", "grep"):
-        args.regex = args.regex or (args.action == "grep" and not args.fixed_strings)
+        if args.pdf and (args.glob or args.files):
+            find.error("choose --pdf for printed text or --files/-g for raw inputs")
+        args.regex = args.regex or args.action == "grep"
+        if args.limit is None:
+            args.limit = 10 if args.full or max(args.before, args.after) > 2 else 15
         args.files = args.files or bool(args.glob)
         args.action = "search"
     return args
@@ -108,20 +144,67 @@ def index_docs(paths, args):
         try:
             doc = load(companion(path) if args.pdf else path, args.main, args.refresh)
         except SOURCE_ERRORS as exc:
-            errors.append(f"! {key}: {compact(str(exc), 160)}")
+            errors.append(f"! {key}: {source_error(key, path, args, exc)}")
             continue
         counts[doc["mode"]] += 1
         counts["multi"] += len(doc["used"]) > 1
         counts["blocks"] += len(doc["blocks"])
         counts["notices"] += bool(doc["notes"])
         if args.details or args.doc:
-            rows.append(f"{key} | {status(doc)}")
-    print(f"Indexed {len(paths)-len(errors)}/{len(paths)} | {counts['tex']} TeX "
-          f"({counts['multi']} multi-input), {counts['pdf']} PDF, {counts['text']} text | "
-          f"{counts['blocks']} blocks | {counts['notices']} with notices (see files)")
+            rows.append(f"{key} | {status(doc, key, args)}")
+    if args.doc:
+        if errors:
+            print(errors[0])
+        else:
+            print(f"{rows[0]} · {counts['blocks']} blocks")
+        return int(bool(errors))
+    kinds = [f"{counts[k]} {label}" for k, label in (("tex", "TeX"), ("pdf", "PDF"), ("text", "text"))
+             if counts[k]]
+    if counts["multi"]:
+        kinds[0] += f" ({counts['multi']} multi-input)"
+    summary = [f"Indexed {len(paths)-len(errors)}/{len(paths)}", *kinds, f"{counts['blocks']} blocks"]
+    if counts["notices"]:
+        summary.append(f"{counts['notices']} with notices (tcs files DOC)")
+    print(" · ".join(summary))
     if errors or rows:
         show(errors + rows, args)
     return int(bool(errors))
+
+
+def list_docs(root, args):
+    collections = register_links(root)[1]
+    query = " ".join(args.query).casefold().split()
+    names = titles(root) if query else {}
+    rows = []
+    for path, (key, file) in catalog(root, include_collections=True).items():
+        title = names.get(key, "")
+        if not all(word in f"{key} {path} {title}".casefold() for word in query):
+            continue
+        group = "report/" if path.startswith("report/") else "literature/sources/"
+        label = "" if group == "report/" or key == stem(file) else key
+        detail = path.removeprefix(group)
+        if path in collections:
+            detail += " [collection]"
+        if title:
+            detail += " · " + compact(title, 95)
+        rows.append((group, label, detail))
+    if not rows:
+        print("No matching papers or reports. Try `tcs list`." if query else
+              "No local papers or reports. Pass a path directly, e.g. tcs outline paper.pdf")
+        return int(bool(query))
+    rows.sort(key=lambda row: (row[0], row[1] or row[2]))
+
+    def listing(page):
+        output = []
+        for folder, items in groupby(page, key=lambda row: row[0]):
+            group = list(items)
+            width = max(len(label) for _, label, _ in group)
+            output.append(folder)
+            for _, label, path in group:
+                output.append(f"  {label:<{width}}  {path}" if label else f"  {path}")
+        return "\n".join(output)
+
+    show(rows, args, listing)
 
 
 def new_report(root, args):
@@ -148,7 +231,12 @@ def new_report(root, args):
             contents = (assets / file).read_bytes() if file == "header.tex" else b""
             with dest.open("xb") as stream:
                 stream.write(contents)
-    return subprocess.run([engine, "new", src, "--template", template]).returncode
+    relative = os.path.relpath(src)
+    result = subprocess.run([engine, "new", relative, "--template", template])
+    if not result.returncode:
+        print(f"After editing: {shlex.join(['texbuild', 'build', relative])}")
+        print("On PASS: link .tex and .pdf in report/README.md, then run tcs check --names")
+    return result.returncode
 
 
 def name_papers(root, pairs):
@@ -158,19 +246,22 @@ def name_papers(root, pairs):
     text = original.decode("utf-8")
     entries = catalog(root)
     taken = {name.casefold() for name, _ in entries.values()}
-    taken.update(stem(path).casefold() for _, path in entries.values())
+    already_named = paper_names(root)
     updates = {}
     for pair in pairs:
         doc, _, keyword = pair.partition("=")
         if not doc or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", keyword):
             raise ValueError(f"expected DOC=lowercase-keyword, got {pair!r}")
         path = resolve(doc, root)
-        rel = str(path.relative_to(root))
+        rel = os.path.relpath(path, root)
         if rel not in entries or not rel.startswith("literature/sources/"):
             raise ValueError(f"{doc}: choose an indexed local literature source from tcs list")
-        if keyword in taken or rel in updates:
+        if rel in already_named:
+            raise ValueError(f"{doc}: already named {', '.join(sorted(already_named[rel]))}; edit its heading to rename")
+        if (rel in updates or keyword in updates.values()
+                or (keyword in taken and entries[rel][0] != keyword)
+                or any(keyword == stem(p).casefold() and other != rel for other, (_, p) in entries.items())):
             raise ValueError(f"duplicate keyword or source in {pair}")
-        taken.add(keyword)
         updates[rel] = keyword
     counts = dict.fromkeys(updates, 0)
     link = re.compile(r"(?<!!)\[(?:author archive|archive|source|TeX|local PDF|PDF|text)\]"
@@ -191,10 +282,9 @@ def name_papers(root, pairs):
         elif not fence:
             lines[i] = "".join(part if j % 2 else link.sub(replace, part)
                                for j, part in enumerate(re.split(r"(`[^`]*`)", line)))
-    already_named = paper_names(root)
     for rel, count in counts.items():
-        if count != 1 or rel in already_named:
-            raise ValueError(f"expected one unnamed generic link to {rel}; edit its label manually")
+        if count != 1:
+            raise ValueError(f"{count} generic links to {rel}; edit the intended heading to [`{updates[rel]}`]({rel})")
     with tempfile.NamedTemporaryFile(dir=root, delete=False) as out:
         out.write("".join(lines).encode())
     tmp = Path(out.name)
@@ -205,10 +295,10 @@ def name_papers(root, pairs):
         os.replace(tmp, register)
     finally:
         tmp.unlink(missing_ok=True)
-    print(f"Named {len(updates)} sources in LITERATURE.md")
+    print("LITERATURE.md: " + ", ".join(f"{key} → {Path(rel).name}" for rel, key in updates.items()))
 
 
-def check(root, require_names):
+def check(root, args):
     """Structural checks only: no reclassification of research status and no PDF builds."""
     problems = []
     report = root / "report"
@@ -217,8 +307,8 @@ def check(root, require_names):
     for path in records:
         if not path.is_file():
             problems.append(f"missing {path.relative_to(root)}")
-    entries = catalog(root)
-    aliases = paper_names(root)
+    entries = catalog(root, include_collections=True)
+    aliases, collections, _ = register_links(root)
     seen = {}
     for rel, names in aliases.items():
         if rel not in entries:
@@ -229,9 +319,9 @@ def check(root, require_names):
             if name in seen:
                 problems.append(f"ambiguous name {name}: {rel}, {seen[name]}")
             seen[name] = rel
-    if require_names:
+    if args.names:
         for rel in entries:
-            if rel.startswith("literature/sources/") and rel not in aliases:
+            if rel.startswith("literature/sources/") and rel not in aliases and rel not in collections:
                 problems.append(f"add a [`keyword-name`]({rel}) link in LITERATURE.md")
     for name in ("SUMMARY.md", "LITERATURE.md"):
         if (root / name).is_file():
@@ -276,15 +366,29 @@ def check(root, require_names):
             except ValueError:
                 problems.append(f"invalid date-ID: {p.name}")
     print(f"{'REVIEW' if problems else 'PASS'} | {len(links)} records | {len(sources)} dated reports | "
-          f"{len(problems)} structural findings")
-    for problem in problems[:8]:
-        print(compact(problem, 180))
+          f"{len(problems)} structural findings | #fragments not checked")
+    if problems:
+        show(problems, args)
     return int(bool(problems))
 
 
 def main():
     args = cli()
     root = discovery_base()
+    if args.action == "doctor":
+        skill = HERE.parent
+        version = "unversioned"
+        if (skill / ".git").exists() and shutil.which("git"):
+            result = subprocess.run(["git", "-C", skill, "describe", "--always", "--dirty"],
+                                    text=True, capture_output=True)
+            version = result.stdout.strip() or version
+        print(f"Executable: {Path(__file__).resolve()}\nSkill: {skill} ({version})\nProject: {root}")
+        for tool in ("pdftotext", "texbuild"):
+            print(f"{tool}: {shutil.which(tool) or 'missing from PATH'}")
+        local = root / ".agents/skills/tcs/SKILL.md"
+        if local.is_file() and local.resolve() != skill / "SKILL.md":
+            print(f"Separate local skill: {local} (check which instructions are active)")
+        return
     if args.action == "guide":
         print((HERE.parent / "references/navigation.md").read_text().strip())
         return
@@ -293,18 +397,20 @@ def main():
     if args.action == "name":
         return name_papers(root, args.pairs)
     if args.action == "check":
-        return check(root, args.names)
+        return check(root, args)
     if args.action == "list":
-        show([f"{key} | {name}" for name, (key, _) in catalog(root).items()], args)
-        return
+        return list_docs(root, args)
     if args.action in ("index", "search"):
         if args.doc:
             path = resolve(args.doc, root)
-            paths = [(stem(path), path)]
+            paths = [(args.doc, path)]
         else:
             if args.main:
                 raise ValueError("give one document when selecting --main")
             paths = list(catalog(root).values())
+            collections = register_links(root)[1]
+            if collections:
+                print(f"Scope: papers and reports; {len(collections)} provenance collections excluded")
             if not paths:
                 raise ValueError("no papers or reports found; pass a file or directory")
         return index_docs(paths, args) if args.action == "index" else search(paths, args)

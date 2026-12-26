@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -88,7 +89,7 @@ class Navigation(unittest.TestCase):
     def test_multiple_inputs_orientation_and_deferred_proof(self):
         self.tar(INPUTS)
         files = self.cli("files", "1234")
-        self.assertIn("outside    unused.tex", files)
+        self.assertRegex(files, r"outside\s+1\s+unused\.tex")
         self.assertNotIn("missing", files)
         intro = self.cli("intro", "1234")
         self.assertIn("Abstract in the preamble", intro)
@@ -98,18 +99,19 @@ class Navigation(unittest.TestCase):
         self.assertNotIn("standing assumption", intro)
         outline = self.cli("outline", "1234", "--in", "sec:work")
         self.assertIn("unreferenced observation", outline)
-        self.assertIn("lemma Exchange", outline)
+        self.assertRegex(outline, r"L1\s+Lemma\s+Exchange")
         self.assertNotIn("Not a heading", self.cli("outline", "1234"))
         proof = self.cli("read", "1234", "l:swap", "--proof")
         for expected in ("heading ref", "parts/lemma.tex", "proofs.tex", "details.tex", "concludes"):
             self.assertIn(expected, proof)
         neighbors = self.cli("links", "1234", "l:swap")
-        for expected in ("d:cut", "macro \\Val", "unreferenced observation"):
+        for expected in ("d:cut", "Macros:", "\\Val:2", "unreferenced observation"):
             self.assertIn(expected, neighbors)
         self.assertIn("No linked proof", self.cli("read", "1234", "O1", "--proof"))
         self.assertIn("standing assumption", self.cli("read", "1234", "l:swap", "--around", "4"))
         self.cli("search", "obsolete treatment", "1234", code=1)
-        self.assertIn("unused.tex:1", self.cli("search", "obsolete treatment", "1234", "--files"))
+        self.assertRegex(self.cli("search", "obsolete treatment", "1234", "--files"),
+                         r"unused\.tex\n\s+1\s+Obsolete")
         self.assertIn("Obsolete", self.cli("read", "1234", "unused.tex:1"))
 
     def test_keywords_abstract_and_typed_ids(self):
@@ -156,18 +158,18 @@ class Navigation(unittest.TestCase):
         self.assertEqual(register.read_bytes(), expected.encode())
         self.cli("name", "second=different", code=2)
         result = self.cli("outline", "applications")
-        self.assertIn("T1 theorem", result)
-        self.assertIn("second.tex:5", result)
-        self.assertLess(result.index("S1 Opening"), result.index("T1 theorem"))
-        self.assertLess(result.index("T1 theorem"), result.index("S2 Applications"))
-        self.assertNotIn("L1 lemma", result)
-        self.assertIn("L1 lemma", self.cli("outline", "applications", "--all"))
+        self.assertEqual(result.count("second.tex"), 1)
+        self.assertRegex(result, r"5\s+T1\s+Theorem\s+A central result")
+        self.assertLess(result.index("Opening"), result.index("T1"))
+        self.assertLess(result.index("T1"), result.index("Applications"))
+        self.assertNotIn("L1", result)
+        self.assertRegex(self.cli("outline", "applications", "--all"), r"L1\s+Lemma")
 
     def test_regex_and_context_in_prose(self):
         self.tar(INPUTS)
-        out = self.cli("grep", "-i", r"^the local\s+standing (assumption|condition)", "1234", "-A", "1")
+        out = self.cli("grep", "-i", r"^the local\s+standing (assumption|condition)", "1234", "-A", "1", "--full")
         self.assertIn(r"A balanced cut", out)
-        self.assertIn("parts/work.tex:2", out)
+        self.assertRegex(out, r"parts/work\.tex\n>\s+2 @\d+")
         self.assertIn("local standing assumption", self.cli("read", "1234", "L1", "-B", "3"))
         raw = self.cli("read", "1234", "parts/work.tex:2:3", "-n")
         self.assertIn("2: The local", raw)
@@ -183,6 +185,127 @@ class Navigation(unittest.TestCase):
         self.assertIn("invalid regex", self.cli("grep", "[", "1234", code=2))
         self.cli("grep", "EXCHANGE", "1234", code=1)
         self.assertIn("1234", self.cli("grep", "-i", "EXCHANGE", "-l"))
+
+    def test_grep_read_round_trip(self):
+        body = ("\\begin{document}\n\\section{Setup}\nStanding assumption.\n"
+                "First NEEDLE and needle.\nSecond needle.\nAfterward.\n" + "long " * 1500 +
+                "\nLast line.\n\\end{document}")
+        self.tar({"topic paper.tex": body})
+        (self.root / "LITERATURE.md").write_text("### [`topic`](literature/sources/1234.56789v2.src.gz) — Topic\n")
+        out = self.cli("grep", "needle|unused", "-ni", "topic", "-C1")
+        self.assertIn("2 matching lines", out)
+        self.assertEqual(out.count("topic paper.tex"), 1)
+        self.assertNotIn("@", out)
+        self.assertRegex(out, r">\s+4\s+S1\s+First")
+        self.assertLess(out.index("Standing"), out.index("First"))
+        self.assertLess(out.index("Second"), out.index("Afterward"))
+        self.assertEqual(out.count("Second"), 1)
+        chunk = self.cli("read", "topic", "topic paper.tex:3-8")
+        self.assertIn("8: Last line.", chunk)
+        self.assertNotIn("--offset", chunk)
+        first = self.cli("grep", "-ni", "needle|unused", "topic", "--limit", "1")
+        follow = shlex.split(first.splitlines()[-1].split(": ", 1)[1])
+        self.assertIn("Second", self.cli(*follow[1:]))
+        first = self.cli("read", "topic", "--chars", "80", "topic paper.tex:3-8")
+        follow = shlex.split(first.splitlines()[-1].split(": ", 1)[1])
+        self.assertIn("--offset 160", self.cli(*follow[1:]))
+
+    def test_compact_search_and_complete_proof_view(self):
+        body = r"""\begin{document}
+\begin{lemma}[Transfer of criticality]\label{lem:transfer}
+The first condition.
+\end{lemma}
+\begin{proof}
+\input{figure}
+Here is the actual argument.
+\end{proof}
+\end{document}"""
+        figure = ("\\begin{figure}\n" + "diagram code " * 120 +
+                  "\n\\label{fig:criticality}\n\\caption{Panel one.}\n\\end{figure}\n")
+        self.tar({"main.tex": body, "figure.tex": figure})
+        args = ("grep", "-ni", "criticality", "1234", "-C", "1")
+        hits = self.cli(*args)
+        self.assertRegex(hits, r"2\s+L1\s+Transfer of criticality\n")
+        self.assertRegex(hits, r"3\s+FIG1\s+fig:criticality")
+        self.assertNotIn("diagram code", hits)
+        self.assertNotIn(r"\begin{lemma}", hits)
+        full = self.cli(*args, "--full")
+        self.assertEqual(full.count("diagram code"), 120)
+        self.assertIn(r"\begin{lemma}[Transfer of criticality]\label{lem:transfer}", full)
+        self.assertIn(r"\begin{lemma}", self.cli("grep", "-F", r"\begin{lemma}", "1234"))
+        proof = self.cli("read", "1234", "L1", "--proof")
+        for expected in ("Panel one.", "figure code omitted", "actual argument", "adjacent", r"\end{proof}"):
+            self.assertIn(expected, proof)
+        self.assertNotIn("diagram code", proof)
+        for selection in (("L1", "--proof", "--full"), ("FIG1",), ("figure.tex:2",), ("@7:8",)):
+            self.assertIn("diagram code", self.cli("read", "1234", *selection))
+
+    def test_long_lines_and_cross_file_context(self):
+        self.tar({"main.tex": "\\begin{document}\nBefore\n\\input{other}\nAfter\n\\end{document}",
+                  "other.tex": "long " * 150 + "distinctive phrase"})
+        for command in ("search", "grep"):
+            out = self.cli(command, "distinctive phrase", "1234", "-C2")
+            self.assertIn("distinctive phrase", out)
+            self.assertEqual(out.count("main.tex"), 2)
+            self.assertLess(out.index("Before"), out.index("other.tex"))
+            self.assertLess(out.index("other.tex"), out.index("After"))
+        self.assertIn("distinctive phrase", self.cli("search", "phrase after", "1234"))
+
+    def test_follow_source_lines_without_guessing(self):
+        self.tar(INPUTS)
+        out = self.cli("grep", "exchange preserves", "1234", "--full")
+        joined = re.search(r"@(\d+)\s+L1", out)[0].split()[0]
+        for line in ("parts/lemma.tex:2", "lemma.tex:2", joined):
+            proof = self.cli("read", "1234", line, "--proof")
+            self.assertIn("Possible proof: P1 (heading ref)", proof)
+            self.assertIn("The hard direction", proof)
+            self.assertIn("proofs.tex:1", self.cli("links", "1234", line))
+            exact = self.cli("read", "1234", line, "-C0")
+            self.assertIn("exchange preserves", exact)
+            self.assertNotIn(r"\end{tool}", exact)
+        self.assertIn("no indexed block", self.cli("read", "1234", "unused.tex:1", "--proof", code=2))
+        self.assertIn("--in S", self.cli("read", "1234", "parts/work.tex:2", "--proof", code=2))
+        self.assertIn("single line", self.cli("read", "1234", "lemma.tex:1-3", "--proof", code=2))
+        self.tar({"main.tex": r"\begin{document}\input{a/same}\input{b/same}\input{a/same}\end{document}",
+                  "a/same.tex": r"\begin{lemma}First.\end{lemma}",
+                  "b/same.tex": r"\begin{lemma}Second.\end{lemma}"})
+        self.assertIn("a/same.tex, b/same.tex", self.cli("read", "1234", "same.tex:1", code=2))
+        self.assertIn("L1, L3", self.cli("links", "1234", "a/same.tex:1", code=2))
+
+    def test_lookup_and_recovery(self):
+        self.tar(INPUTS)
+        (self.src / "second.tex").write_text(r"\begin{document}\section{Two}\end{document}")
+        (self.root / "LITERATURE.md").write_text(
+            "### [`cut-first`](literature/sources/1234.56789v2.src.gz) — First separator paper\n"
+            "### [`cut-next`](literature/sources/second.tex) — Another separator paper\n")
+        self.assertIn("cut-first", self.cli("list", "separator", "first"))
+        ambiguity = self.cli("outline", "cut", code=2)
+        for key in ("cut-first", "cut-next"):
+            self.assertIn(key, ambiguity)
+        self.assertIn("cut-next", self.cli("outline", "cut-nxt", code=2))
+        self.assertIn("Exchange", self.cli("outline", "cut-first", "--kind", "lemmas"))
+        error = self.cli("read", "cut-first", "L99", code=2)
+        self.assertIn("Exchange", self.cli(*shlex.split(error.split("Try tcs ")[1])))
+        self.assertIn("No input files", self.cli("grep", "cut", "cut-first", "-g", "absent/*", code=1))
+        self.assertIn("tcs files cut-first", self.cli("grep", "cut", "cut-first", "--main", "bad.tex", code=2))
+        out = self.cli("grep", "-i", "exchange", "cut-first", "--skip", "80")
+        self.assertIn("preserves", self.cli(*shlex.split(out.split("Restart: tcs ")[1])))
+        checked = self.cli("check", "--names", "--limit", "1", code=1)
+        more = shlex.split(checked.splitlines()[-1].split(": ", 1)[1])
+        self.assertIn("--names", more)
+        self.assertIn("PREFERENCES.md", self.cli(*more[1:], code=1))
+
+    def test_literal_search_and_file_listing(self):
+        self.tar({"main.tex": "\\begin{document}\n\\input{notes}\n\\end{document}",
+                  "notes.tex": "a~wrapped\nphrase\nand re-\nconstruction",
+                  "unused.tex": "phrase\nphrase"})
+        self.assertIn("re-", self.cli("search", "reconstruction", "1234"))
+        self.assertIn("phrase", self.cli("search", "a wrapped phrase", "1234"))
+        self.assertIn("2 matching files", self.cli("grep", "-l", "phrase", "1234", "--files"))
+        result = self.cli("grep", "-l", "phrase", "1234", "-g", "unused*")
+        self.assertEqual(result.splitlines()[-1], "unused.tex")
+        self.assertIn("entry", self.cli("files", "1234", "--limit", "1"))
+        self.assertIn("choose --pdf", self.cli("grep", "phrase", "1234", "--files", "--pdf", code=2))
 
     def test_unmarked_abstract_and_explicit_figure_shortcut(self):
         folder = self.src / "book"
@@ -245,6 +368,9 @@ Surrounding discussion.
             for name in ("early.tex", "late.tex"):
                 archive.writestr(name, r"\begin{document}\section{Version}" + name + r"\end{document}")
         self.assertIn("choose --main", self.cli("outline", "alternate", code=2))
+        menu = self.cli("files", "alternate", "--limit", "1")
+        self.assertIn("tcs files alternate --limit 1 --skip 1", menu)
+        self.assertIn("Version", self.cli(*shlex.split(menu.splitlines()[1])[1:]))
         self.assertIn("late.tex", self.cli("read", "alternate", "S1", "--main", "late.tex"))
         self.tar({"../escape.tex": "untrusted"})
         self.assertIn("unsafe", self.cli("index", "1234", code=1))
@@ -262,7 +388,7 @@ Surrounding discussion.
         tail = self.cli("read", "one", "l", "--proof", "--offset", "4400")
         self.assertIn("terminal step", tail)
         self.assertNotIn("Extra material", tail)
-        self.assertIn("--skip 2", self.cli("search", "argument", "--limit", "2"))
+        self.assertIn("1 matching line", self.cli("search", "argument", "--limit", "2"))
         self.assertIn("no companion", self.cli("read", "one", "lemma:1", code=2))
 
     def test_text_pagination_and_duplicate_printed_results(self):
@@ -273,6 +399,9 @@ Surrounding discussion.
         self.assertIn("p.6", self.cli("search", "technical argument", text))
         self.assertIn("multiple printed", self.cli("read", text, "lemma:4.2", code=2))
         self.assertIn("Another statement", self.cli("read", text, "page:8"))
+        self.assertIn("p.8 @", self.cli("read", text, "page:last"))
+        self.assertIn("Introduction", self.cli("read", text, "page:first"))
+        self.assertIn("5, 6, 8", self.cli("read", text, "page:4", code=2))
         self.assertNotIn("Proofs", self.cli("intro", text))
         text.write_text("A page.\fAnother page.")
         self.assertIn("Another page", self.cli("read", text, "page:2"))
@@ -294,8 +423,18 @@ Surrounding discussion.
         self.assertIn("Possible TeX matches", result)
         self.assertIn("Lemma 13", result)
         self.assertIn("p.1", result)
+        self.assertIn("tcs links paper L1", self.cli("links", "paper", "lemma:13"))
+        self.assertIn("Lemma 13", self.cli("read", "paper", "page:last"))
         self.cli("read", "paper", "lemma:1", code=2)
         self.assertIn("Indexed 1/1", self.cli("index"))
+        nested = self.src / "snapshot/build/main.tex"
+        nested.parent.mkdir(parents=True)
+        main.rename(nested)
+        (self.root / "LITERATURE.md").write_text(
+            "### [`nested`](literature/sources/snapshot/build/main.tex) — Title\n"
+            "- **Evidence:** Unread · [PDF](literature/sources/paper.pdf).\n")
+        self.assertIn("Indexed 1/1", self.cli("index", "--pdf"))
+        self.assertIn("Lemma 13", self.cli("read", "nested", "page:1"))
 
     def make_records(self):
         folder = self.root / "report"
@@ -336,7 +475,28 @@ Surrounding discussion.
         for bad, issue in (("Main discoveries", "six headings"), ("**Goal:**", "fields"),
                            ("| Topic |", "Research map"), ("2026-03-04", "Updated")):
             summary.write_text(original.replace(bad, "2026-02-31"))
-            self.assertIn(issue, self.cli("check", code=1))
+            self.assertIn(issue, self.cli("check", "--names", code=1))
+
+    def test_registered_nested_papers_and_provenance(self):
+        self.make_records()
+        for key in ("first", "second"):
+            path = self.src / "snapshot" / key / "build/main.tex"
+            path.parent.mkdir(parents=True)
+            path.write_text(r"\begin{document}\section{Topic}" + key + r"\end{document}")
+        (self.src / "code.tar.gz").write_bytes(b"provenance only")
+        register = self.root / "LITERATURE.md"
+        entries = "".join(
+            f"### [`{key}`](literature/sources/snapshot/{key}/build/main.tex) — Title\n\n"
+            "- **Result:** Result.\n- **Use:** Method.\n- **Evidence:** Unread.\n\n"
+            for key in ("first", "second"))
+        register.write_text(register.read_text().replace("No sources selected.", "## Methods\n\n" + entries +
+            "## Repository collections\n\n- [Code](literature/sources/code.tar.gz) — Source revision."))
+        self.cli("check", "--names")
+        self.assertIn("Indexed 2/2", self.cli("index"))
+        self.assertIn("second", self.cli("read", "second", "S1"))
+        self.assertIn("tcs files", self.cli("index", "literature/sources/snapshot", code=1))
+        self.assertIn("2 candidates", self.cli("files", "literature/sources/snapshot"))
+        self.assertIn("[collection]", self.cli("list"))
 
     @unittest.skipUnless(shutil.which("texbuild"), "requires texbuild")
     def test_report_and_project_records(self):

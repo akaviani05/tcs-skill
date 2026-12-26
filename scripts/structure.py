@@ -117,7 +117,7 @@ def expand(files, entry, notes):
                 "\\" + flag + assignments[0], 1)[0].replace("\\newif\\if" + flag, "")):
             flags["if" + flag] = assignments[0] == "true"
     if flags:
-        notes.append("inferred preamble switches " + str(flags) + "; check PDF and --files for variants")
+        notes.append("inferred preamble switches " + str(flags) + "; compare variants with the pinned PDF")
     prepared[entry] = clean(files[entry], flags)
     active = prepared[entry][0].split(r"\begin{document}", 1)[0]
     # Common conference/full-version idiom: a delimited macro with an empty replacement.
@@ -464,13 +464,13 @@ def parse_text(entry, text, notes, pdf):
     lines, loc = [], []
     for page, chunk in chunks:
         if not chunk.strip():
-            notes.append(f"page {page}: no text, inspect rendered page")
+            notes.append(f"page {page}: no text; check source or verified OCR")
         for n, line in enumerate(chunk.strip("\n").split("\n"), 1):
             lines.append(line.rstrip())
             loc.append((f"p.{page}" if page else entry, n))
     text = "\n".join(lines)
     if not text.strip():
-        raise ValueError("no text extracted; inspect rendered pages or supply verified OCR")
+        raise ValueError("no text extracted; supply source or verified OCR")
     doc = dict(entry=entry, mode="pdf" if pdf else "text", text=text, loc=loc, notes=notes,
                files={entry: raw}, used={entry: 1}, labels={}, refs=[], macros={}, body=0)
     blocks = []
@@ -486,6 +486,19 @@ def parse_text(entry, text, notes, pdf):
         elif heading or FRONT.fullmatch(s):
             if heading and len(heading[1]) == 1 and heading[1].isalpha() and not re.match(r"^[A-Z]\s{2,}", s):
                 continue
+            if heading and pdf:
+                # Layout extraction preserves gaps. Avoid diagram labels, footnotes
+                # and lists of numbered pseudocode steps interrupting a proof.
+                if re.search(r"\s{18}", s):
+                    continue
+                if heading[1].isdigit() and loc[i][1] > 1:
+                    prev = lines[i-1].strip()
+                    following = lines[i+1].strip() if i+1 < len(lines) else ""
+                    if prev and not prev.isdigit() and (
+                            re.match(r"^\d+\.? \S", s) or re.match(r"^\d+\s", prev + " ")
+                            or following.startswith(str(int(heading[1]) + 1) + " ")
+                            or re.search(r"←|//|[∈∪∩]", s)):
+                        continue
             b.update(kind="section", level=2 + (heading[1].count(".") if heading else 0))
             if heading:
                 b["number"] = heading[1]
